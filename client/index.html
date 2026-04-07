@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GLB 低精度转换预览</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="header">
+        <h1>3D 模型低精度转换</h1>
+        <p class="sub">
+          任选其一：<strong>GLB</strong>；<strong>ZIP</strong>
+         （内含 .gltf、贴图、.bin）；或点「选择 glTF 文件夹」直接选中导出目录（浏览器会自动打包再上传）。单独一个 .gltf 文件不支持。
+        </p>
+      </header>
+
+      <section class="output-settings" aria-labelledby="output-settings-title">
+        <h2 id="output-settings-title" class="section-title">转换结果保存位置（服务端磁盘）</h2>
+        <p id="outputSettingsHint" class="sub output-hint"></p>
+        <div class="output-settings-grid">
+          <label class="output-check">
+            <input type="checkbox" id="outputDiskEnabled" checked />
+            <span>转换完成后写入服务端磁盘</span>
+          </label>
+          <div class="output-path-row">
+            <label for="outputPathInput" class="output-path-label">目录</label>
+            <input
+              id="outputPathInput"
+              type="text"
+              class="text-input"
+              placeholder="留空 = 默认 converted-output（相对下方工作目录）"
+              spellcheck="false"
+              autocomplete="off"
+            />
+          </div>
+          <div class="output-meta">
+            <span class="sub">工作目录</span>
+            <code id="serverCwdDisplay" class="mono wrap output-cwd">—</code>
+          </div>
+          <div class="output-meta">
+            <span class="sub">当前解析路径</span>
+            <code id="outputResolvedPreview" class="mono wrap output-resolved">—</code>
+          </div>
+        </div>
+        <div class="output-actions">
+          <button type="button" class="btn secondary" id="outputSaveSettings">保存设置</button>
+          <button type="button" class="btn secondary" id="outputResetDefault">恢复默认</button>
+        </div>
+      </section>
+
+      <section class="toolbar">
+        <label class="file-label">
+          <input id="file" type="file" accept=".glb,.zip,application/zip" hidden />
+          <span class="btn secondary">选择 GLB / ZIP</span>
+        </label>
+        <label class="file-label">
+          <input id="folder" type="file" webkitdirectory multiple hidden />
+          <span class="btn secondary">选择 glTF 文件夹</span>
+        </label>
+        <span id="fileName" class="file-name">未选择文件</span>
+
+        <div class="field-block">
+          <div class="field-title">
+            保留顶点比例
+            <span class="hint-mini" title="传给网格简化：目标保留的大致顶点比例。数值越小 → 面数越少 → 通常文件更小、细节更少。">越小越简（通常更小）</span>
+          </div>
+          <div class="slider-row">
+            <button type="button" class="btn step" id="ratioDown" aria-label="减少 0.005">−</button>
+            <input id="ratio" type="range" min="0.005" max="1" step="0.005" value="0.18" />
+            <button type="button" class="btn step" id="ratioUp" aria-label="增加 0.005">+</button>
+            <span id="ratioVal" class="mono val-readout">0.18</span>
+          </div>
+        </div>
+
+        <div class="field-block">
+          <div class="field-title">
+            贴图最大边（像素）
+            <span class="hint-mini" title="贴图长边上限，并转为 WebP。数值越小 → 贴图越糊 → 通常体积更小。">越小越糊（通常更小）</span>
+          </div>
+          <div class="slider-row">
+            <button type="button" class="btn step" id="texDown" aria-label="减少 32">−</button>
+            <input id="texMax" type="range" min="32" max="4096" step="32" value="512" />
+            <button type="button" class="btn step" id="texUp" aria-label="增加 32">+</button>
+            <span id="texMaxVal" class="mono val-readout">512</span>
+          </div>
+        </div>
+
+        <div class="field-block">
+          <div class="field-title">
+            WebP 纹理质量（quality）
+            <span class="hint-mini" title="WebP quality 越低，体积通常越小，但纹理越容易糊/失真。">越低越狠（通常更小）</span>
+          </div>
+          <div class="slider-row">
+            <button type="button" class="btn step" id="qualityDown" aria-label="减少 5">−</button>
+            <input id="quality" type="range" min="1" max="75" step="1" value="75" />
+            <button type="button" class="btn step" id="qualityUp" aria-label="增加 5">+</button>
+            <span id="qualityVal" class="mono val-readout">75</span>
+          </div>
+        </div>
+
+        <div class="field-block">
+          <div class="field-title">
+            Draco 几何编码强度
+            <span
+              class="hint-mini"
+              title="Draco 编码时用于量化网格的精度。越低越狠（文件更小，但几何更容易失真）。"
+            >
+              越低越狠（通常更小）
+            </span>
+          </div>
+          <div class="slider-row">
+            <button type="button" class="btn step" id="dracoDown" aria-label="减少 10">−</button>
+            <input id="dracoStrength" type="range" min="0" max="100" step="1" value="50" />
+            <button type="button" class="btn step" id="dracoUp" aria-label="增加 10">+</button>
+            <span id="dracoStrengthVal" class="mono val-readout">50</span>
+          </div>
+        </div>
+
+        <div class="field-block">
+          <div class="field-title">
+            目标体积（可选）
+            <span
+              class="hint-mini"
+              title="指定后服务端会多次转换并逐步收紧参数，直到 GLB 不超过该大小；若已压到极限仍超出，会返回当前最小结果并在下方标注未达标。"
+            >
+              KB / 50k / 字节
+            </span>
+          </div>
+          <div class="slider-row target-kb-row">
+            <input
+              id="targetKB"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              class="text-input target-kb-input"
+              placeholder="例：50、50k、51200b（字节）"
+            />
+          </div>
+          <p class="hint-mini target-kb-hint">
+            纯数字表示 <strong>KB</strong>（不是字节）。可写 <strong>50k</strong> 表示 50KB；写 <strong>51200b</strong> 表示按字节上限。填写目标时会请求「允许 WebP 重编码贴图」。
+          </p>
+        </div>
+
+        <button id="convert" type="button" class="btn primary" disabled>开始转换</button>
+      </section>
+
+      <section class="progress-wrap" aria-live="polite">
+        <div class="progress-meta">
+          <span id="phase">就绪</span>
+          <span id="progressPct" class="mono"></span>
+        </div>
+        <div class="progress-bar">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+      </section>
+
+      <section class="stats" id="stats" hidden>
+        <h2>压缩与网格</h2>
+        <dl class="stat-grid">
+          <dt>原始体积</dt>
+          <dd id="stOriginal" class="mono">—</dd>
+          <dt>转换后体积</dt>
+          <dd id="stOutput" class="mono">—</dd>
+          <dt>体积比（输出/原始）</dt>
+          <dd id="stRatio" class="mono">—</dd>
+          <dt>减少</dt>
+          <dd id="stSaved" class="mono">—</dd>
+          <dt>三角形（前 → 后）</dt>
+          <dd id="stTri" class="mono">—</dd>
+          <dt>顶点（前 → 后）</dt>
+          <dd id="stVtx" class="mono">—</dd>
+          <dt>目标体积（KB）</dt>
+          <dd id="stTarget" class="mono wrap">—</dd>
+          <dt>服务端输出目录</dt>
+          <dd id="stOutputDir" class="mono wrap">—</dd>
+          <dt>本次保存的文件</dt>
+          <dd id="stSavedPath" class="mono wrap">—</dd>
+        </dl>
+      </section>
+
+      <section class="previews">
+        <div class="panel">
+          <h2>原始模型</h2>
+          <model-viewer
+            id="mvOriginal"
+            loading="eager"
+            camera-controls
+            touch-action="pan-y"
+            shadow-intensity="1"
+            exposure="1"
+            environment-image="neutral"
+            alt="原始模型"
+          ></model-viewer>
+        </div>
+        <div class="panel">
+          <h2>转换后</h2>
+          <model-viewer
+            id="mvConverted"
+            loading="eager"
+            camera-controls
+            touch-action="pan-y"
+            shadow-intensity="1"
+            exposure="1"
+            environment-image="neutral"
+            alt="转换后模型"
+          ></model-viewer>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
